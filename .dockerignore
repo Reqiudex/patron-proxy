@@ -1,0 +1,5 @@
+.git
+__pycache__/
+*.pyc
+CLAUDE.md
+sistema_proxy.py

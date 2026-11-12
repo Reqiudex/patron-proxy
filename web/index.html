@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patrón Proxy: sistema de reportes</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --tx:#1d2330; --mut:#5c6577; --bd:#dde1e8;
+          --hit:#127a3a; --miss:#a15c00; --err:#b3261e; --acc:#2f5bd3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151b; --card:#1b2029; --tx:#e6e9ef; --mut:#9aa3b5; --bd:#2c3340;
+            --hit:#4cc47a; --miss:#e0a03a; --err:#ff7a70; --acc:#7c9cff; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--tx); }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:1.6rem; margin:0 0 4px; }
+  p.sub { color:var(--mut); margin:0 0 20px; }
+  .cadena { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:20px; font-size:.9rem; }
+  .cadena span { background:var(--card); border:1px solid var(--bd); border-radius:8px; padding:4px 10px; }
+  .cadena b { color:var(--mut); font-weight:400; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .fila { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:.85rem; color:var(--mut); }
+  select, button { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--bd);
+                   background:var(--bg); color:var(--tx); }
+  button { background:var(--acc); color:#fff; border:0; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  button.sec { background:transparent; color:var(--tx); border:1px solid var(--bd); }
+  #log { font:13px/1.6 ui-monospace, monospace; white-space:pre-wrap; margin:0; max-height:420px; overflow:auto; }
+  .HIT { color:var(--hit); } .MISS { color:var(--miss); } .ERROR { color:var(--err); }
+  .resultado { margin-top:12px; font-size:.95rem; min-height:1.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Patrón Proxy: sistema de reportes</h1>
+  <p class="sub">Misma lógica que <code>sistema_proxy.py</code>: tres proxies encadenados delante de un servicio lento.</p>
+
+  <div class="cadena">
+    <span>Cliente</span><b>→</b>
+    <span>1 · Logging</span><b>→</b>
+    <span>2 · Protección</span><b>→</b>
+    <span>3 · Caché (perezoso)</span><b>→</b>
+    <span>Servicio real</span>
+  </div>
+
+  <div class="card">
+    <div class="fila">
+      <label>Usuario
+        <select id="usuario">
+          <option value="ana">Ana (empleado)</option>
+          <option value="root">Root (admin)</option>
+        </select>
+      </label>
+      <label>Reporte
+        <select id="reporte">
+          <option>ventas</option>
+          <option>inventario</option>
+          <option>finanzas</option>
+          <option>nomina</option>
+          <option>presupuesto</option>
+          <option>auditoria</option>
+        </select>
+      </label>
+      <button id="pedir">Pedir reporte</button>
+      <button id="limpiar" class="sec">Reiniciar</button>
+    </div>
+    <div class="resultado" id="resultado"></div>
+  </div>
+
+  <div class="card">
+    <pre id="log"></pre>
+  </div>
+</main>
+
+<script>
+  // ── Datos ───────────────────────────────────────────────────────────────
+  const USUARIOS = {
+    ana:  { nombre: "Ana",  rol: "empleado" },
+    root: { nombre: "Root", rol: "admin" }
+  };
+  const RESTR = new Set(["finanzas", "nomina", "presupuesto", "auditoria"]);
+  const TTL_MS = 30000;
+
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => document.getElementById(id);
+  const log = (texto, clase) => {
+    const linea = document.createElement("span");
+    if (clase) linea.className = clase;
+    linea.textContent = texto + "\n";
+    $("log").appendChild(linea);
+    $("log").scrollTop = $("log").scrollHeight;
+  };
+
+  // ── Servicio real (lento): conectar 1 s, cada reporte 1 s ───────────────
+  async function crearServicioReal() {
+    log("   [REAL] Conectando con la base de datos de reportes... (1 s)");
+    await esperar(1000);
+    return {
+      async obtenerReporte(usuario, rep) {
+        log(`   [REAL] Generando el reporte '${rep}'... (1 s)`);
+        await esperar(1000);
+        return `Reporte '${rep}' generado a las ${new Date().toLocaleTimeString("es")}`;
+      }
+    };
+  }
+
+  // ── Proxy 3: caché + carga perezosa (virtual proxy) ─────────────────────
+  let real = null;
+  let cache = {};          // rep → { t, datos }
+  let ultimoEstado = null;
+
+  async function proxyCache(usuario, rep) {
+    const e = cache[rep];
+    if (e && Date.now() - e.t < TTL_MS) { ultimoEstado = "HIT"; return e.datos; }
+    ultimoEstado = "MISS";
+    if (!real) {
+      log("   [CACHE] Primer uso: creando el servicio real");
+      real = await crearServicioReal();
+    }
+    const datos = await real.obtenerReporte(usuario, rep);
+    cache[rep] = { t: Date.now(), datos };   // marca tomada DESPUÉS de generar
+    return datos;
+  }
+
+  // ── Proxy 2: control de acceso (protection proxy) ───────────────────────
+  async function proxyProteccion(usuario, rep) {
+    if (RESTR.has(rep) && usuario.rol !== "admin") {
+      const err = new Error(`${usuario.nombre} (rol ${usuario.rol}) no puede ver '${rep}'`);
+      err.name = "PermissionError";
+      throw err;
+    }
+    return proxyCache(usuario, rep);
+  }
+
+  // ── Proxy 1: logging ────────────────────────────────────────────────────
+  async function proxyLogging(usuario, rep) {
+    const inicio = performance.now();
+    const seg = () => ((performance.now() - inicio) / 1000).toFixed(2);
+    try {
+      const datos = await proxyProteccion(usuario, rep);
+      log(`[LOG] ${usuario.nombre} → '${rep}': ${ultimoEstado} (${seg()} s)`, ultimoEstado);
+      return datos;
+    } catch (err) {
+      if (err.name === "PermissionError") log(`[LOG] ${usuario.nombre} → '${rep}': ERROR de permiso (${seg()} s)`, "ERROR");
+      throw err;
+    }
+  }
+
+  // ── Interfaz ────────────────────────────────────────────────────────────
+  $("pedir").addEventListener("click", async () => {
+    const usuario = USUARIOS[$("usuario").value];
+    const rep = $("reporte").value;
+    $("pedir").disabled = true;
+    $("resultado").textContent = "Consultando…";
+    try {
+      $("resultado").textContent = "→ " + await proxyLogging(usuario, rep);
+    } catch (err) {
+      $("resultado").textContent = "→ Bloqueado: " + err.message;
+    } finally {
+      $("pedir").disabled = false;
+    }
+  });
+
+  $("limpiar").addEventListener("click", () => {
+    real = null; cache = {}; ultimoEstado = null;
+    $("log").textContent = ""; $("resultado").textContent = "";
+    log("(sistema reiniciado: sin servicio real ni caché)");
+  });
+</script>
+</body>
+</html>

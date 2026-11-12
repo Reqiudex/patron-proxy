@@ -39,48 +39,7 @@ class ServicioReportesReal(ServicioReportes):
         return f"Reporte '{nombre}' generado a las {time.strftime('%H:%M:%S')}"
 
 
-# ─── Proxy 1: caché + carga perezosa (virtual proxy) ─────────────────────────
-class ProxyCache(ServicioReportes):
-    TTL_SEGUNDOS = 30
-
-    def __init__(self):
-        self._real = None  # se crea recién en el primer MISS (carga perezosa)
-        self._cache = {}   # nombre → (marca_de_tiempo, resultado)
-        self.ultimo_estado = None
-
-    def obtener_reporte(self, usuario, nombre):
-        ahora = time.time()
-        if nombre in self._cache:
-            guardado_en, resultado = self._cache[nombre]
-            if ahora - guardado_en < self.TTL_SEGUNDOS:
-                self.ultimo_estado = "HIT"
-                return resultado
-
-        self.ultimo_estado = "MISS"
-        if self._real is None:
-            print("   [CACHE] Primer uso: creando el servicio real")
-            self._real = ServicioReportesReal()
-        resultado = self._real.obtener_reporte(usuario, nombre)
-        self._cache[nombre] = (ahora, resultado)
-        return resultado
-
-
-# ─── Proxy 2: control de acceso (protection proxy) ───────────────────────────
-class ProxyProteccion(ServicioReportes):
-    REPORTES_RESTRINGIDOS = {"finanzas", "nomina"}
-
-    def __init__(self, siguiente):
-        self._siguiente = siguiente
-
-    def obtener_reporte(self, usuario, nombre):
-        if nombre in self.REPORTES_RESTRINGIDOS and usuario["rol"] != "admin":
-            raise PermissionError(
-                f"{usuario['nombre']} (rol {usuario['rol']}) no puede ver '{nombre}'"
-            )
-        return self._siguiente.obtener_reporte(usuario, nombre)
-
-
-# ─── Proxy 3: logging ────────────────────────────────────────────────────────
+# ─── Proxy 1: logging ────────────────────────────────────────────────────────
 class ProxyLogging(ServicioReportes):
     def __init__(self, siguiente, cache):
         self._siguiente = siguiente
@@ -96,6 +55,49 @@ class ProxyLogging(ServicioReportes):
             raise
         print(f"[LOG] {usuario['nombre']} → '{nombre}': {self._cache.ultimo_estado} "
               f"({time.time() - inicio:.2f} s)")
+        return resultado
+
+
+# ─── Proxy 2: control de acceso (protection proxy) ───────────────────────────
+class ProxyProteccion(ServicioReportes):
+    # Debe coincidir con RESTR en web/index.html.
+    REPORTES_RESTRINGIDOS = {"finanzas", "nomina", "presupuesto", "auditoria"}
+
+    def __init__(self, siguiente):
+        self._siguiente = siguiente
+
+    def obtener_reporte(self, usuario, nombre):
+        if nombre in self.REPORTES_RESTRINGIDOS and usuario["rol"] != "admin":
+            raise PermissionError(
+                f"{usuario['nombre']} (rol {usuario['rol']}) no puede ver '{nombre}'"
+            )
+        return self._siguiente.obtener_reporte(usuario, nombre)
+
+
+# ─── Proxy 3: caché + carga perezosa (virtual proxy) ─────────────────────────
+class ProxyCache(ServicioReportes):
+    TTL_SEGUNDOS = 30
+
+    def __init__(self):
+        self._real = None  # se crea recién en el primer MISS (carga perezosa)
+        self._cache = {}   # nombre → (marca_de_tiempo, resultado)
+        self.ultimo_estado = None
+
+    def obtener_reporte(self, usuario, nombre):
+        ahora = time.time()  # solo para comprobar si hay HIT
+        if nombre in self._cache:
+            guardado_en, resultado = self._cache[nombre]
+            if ahora - guardado_en < self.TTL_SEGUNDOS:
+                self.ultimo_estado = "HIT"
+                return resultado
+
+        self.ultimo_estado = "MISS"
+        if self._real is None:
+            print("   [CACHE] Primer uso: creando el servicio real")
+            self._real = ServicioReportesReal()
+        resultado = self._real.obtener_reporte(usuario, nombre)
+        # La marca se toma DESPUÉS de la consulta lenta: el TTL cuenta desde que el dato existe.
+        self._cache[nombre] = (time.time(), resultado)
         return resultado
 
 
@@ -122,5 +124,11 @@ if __name__ == "__main__":
     except PermissionError as e:
         print("   → Bloqueado:", e)
 
-    print("\n4) Root pide 'finanzas'")
+    print("\n4) Ana pide 'presupuesto'")
+    try:
+        sistema.obtener_reporte(ana, "presupuesto")
+    except PermissionError as e:
+        print("   → Bloqueado:", e)
+
+    print("\n5) Root pide 'finanzas'")
     print("   →", sistema.obtener_reporte(root, "finanzas"))

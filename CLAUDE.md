@@ -23,7 +23,7 @@ Usuarios de la demo: Ana (`empleado`) y Root (`admin`).
 - Si se cambia una regla (restringidos, TTL, tiempos), cambiarla en **los dos** archivos.
 - Despliegue: Coolify (build pack Docker Compose, `WEB_PORT=8102`) → túnel de Cloudflare → https://proxytest.cerice360.com
 
-## Pendientes detectados
-1. `ProxyProteccion.REPORTES_RESTRINGIDOS` (Python) = `{"finanzas", "nomina"}`, pero `RESTR` (web) también incluye `"presupuesto"` y `"auditoria"`.
-2. Los comentarios de las clases dicen "Proxy 1: caché" y "Proxy 3: logging", al revés del orden del docstring (1=Logging, 2=Protección, 3=Caché).
-3. En `ProxyCache.obtener_reporte`, la marca `ahora` se toma antes de la consulta lenta, así que la entrada expira 1–2 s antes del TTL.
+## Pendientes detectados (todos resueltos)
+1. ✅ Restringidos unificados: `{"finanzas", "nomina", "presupuesto", "auditoria"}` en Python y en la web.
+2. ✅ Numeración de los proxies alineada con la cadena (1=Logging, 2=Protección, 3=Caché); las clases están en ese orden.
+3. ✅ TTL: la caché guarda `time.time()` tomado después de la consulta lenta (la web ya usaba `Date.now()` después de generar).

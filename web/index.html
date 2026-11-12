@@ -5,31 +5,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Patrón Proxy: sistema de reportes</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --tx:#1d2330; --mut:#5c6577; --bd:#dde1e8;
+  :root { --bg:#f6f7f9; --card:#fff; --tx:#1d2330; --mut:#5c6577; --bd:#dde1e8; --soft:#eef1f6;
           --hit:#127a3a; --miss:#a15c00; --err:#b3261e; --acc:#2f5bd3; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#12151b; --card:#1b2029; --tx:#e6e9ef; --mut:#9aa3b5; --bd:#2c3340;
+    :root { --bg:#12151b; --card:#1b2029; --tx:#e6e9ef; --mut:#9aa3b5; --bd:#2c3340; --soft:#232a35;
             --hit:#4cc47a; --miss:#e0a03a; --err:#ff7a70; --acc:#7c9cff; }
   }
   * { box-sizing:border-box; }
   body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--tx); }
-  main { max-width:860px; margin:0 auto; padding:24px 16px 48px; }
+  main { max-width:1040px; margin:0 auto; padding:24px 16px 48px; }
   h1 { font-size:1.6rem; margin:0 0 4px; }
+  h2 { font-size:1rem; margin:0 0 10px; }
   p.sub { color:var(--mut); margin:0 0 20px; }
+  code { font:13px ui-monospace, monospace; background:var(--soft); padding:1px 5px; border-radius:4px; }
   .cadena { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:20px; font-size:.9rem; }
-  .cadena span { background:var(--card); border:1px solid var(--bd); border-radius:8px; padding:4px 10px; }
+  .cadena span { background:var(--card); border:1px solid var(--bd); border-radius:8px; padding:4px 10px; transition:all .15s; }
+  .cadena span.activo { border-color:var(--acc); box-shadow:0 0 0 2px var(--acc); }
   .cadena b { color:var(--mut); font-weight:400; }
-  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; margin-bottom:16px; }
-  .fila { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; margin-bottom:16px; min-width:0; }
+  .grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); }
+  .fila { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
+  .fila + .fila { margin-top:12px; }
   label { display:flex; flex-direction:column; gap:4px; font-size:.85rem; color:var(--mut); }
-  select, button { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--bd);
+  select, button { font:inherit; font-size:.95rem; padding:8px 12px; border-radius:8px; border:1px solid var(--bd);
                    background:var(--bg); color:var(--tx); }
   button { background:var(--acc); color:#fff; border:0; cursor:pointer; }
-  button:disabled { opacity:.6; cursor:wait; }
+  button:disabled { opacity:.55; cursor:wait; }
   button.sec { background:transparent; color:var(--tx); border:1px solid var(--bd); }
-  #log { font:13px/1.6 ui-monospace, monospace; white-space:pre-wrap; margin:0; max-height:420px; overflow:auto; }
-  .HIT { color:var(--hit); } .MISS { color:var(--miss); } .ERROR { color:var(--err); }
+  #log { font:13px/1.6 ui-monospace, monospace; white-space:pre-wrap; margin:0; max-height:460px; overflow:auto; }
+  .HIT { color:var(--hit); } .MISS { color:var(--miss); } .ERROR { color:var(--err); } .paso { color:var(--acc); font-weight:600; }
   .resultado { margin-top:12px; font-size:.95rem; min-height:1.5em; }
+  .stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .stat { background:var(--soft); border-radius:8px; padding:8px 10px; }
+  .stat small { display:block; color:var(--mut); font-size:.75rem; }
+  .stat strong { font-size:1.25rem; font-variant-numeric:tabular-nums; }
+  .tabla { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:.85rem; font-variant-numeric:tabular-nums; }
+  th, td { padding:5px 8px; border-bottom:1px solid var(--bd); text-align:left; white-space:nowrap; }
+  th { color:var(--mut); font-weight:500; }
+  td.si { color:var(--hit); text-align:center; } td.no { color:var(--err); text-align:center; }
+  .vacio { color:var(--mut); font-size:.9rem; }
+  .barra { height:6px; background:var(--soft); border-radius:3px; overflow:hidden; min-width:80px; }
+  .barra i { display:block; height:100%; background:var(--hit); }
 </style>
 </head>
 <body>
@@ -37,51 +54,81 @@
   <h1>Patrón Proxy: sistema de reportes</h1>
   <p class="sub">Misma lógica que <code>sistema_proxy.py</code>: tres proxies encadenados delante de un servicio lento.</p>
 
-  <div class="cadena">
-    <span>Cliente</span><b>→</b>
-    <span>1 · Logging</span><b>→</b>
-    <span>2 · Protección</span><b>→</b>
-    <span>3 · Caché (perezoso)</span><b>→</b>
-    <span>Servicio real</span>
+  <div class="cadena" id="cadena">
+    <span data-paso="cliente">Cliente</span><b>→</b>
+    <span data-paso="logging">1 · Logging</span><b>→</b>
+    <span data-paso="proteccion">2 · Protección</span><b>→</b>
+    <span data-paso="cache">3 · Caché (perezoso)</span><b>→</b>
+    <span data-paso="real">Servicio real</span>
   </div>
 
   <div class="card">
     <div class="fila">
-      <label>Usuario
-        <select id="usuario">
-          <option value="ana">Ana (empleado)</option>
-          <option value="root">Root (admin)</option>
-        </select>
-      </label>
-      <label>Reporte
-        <select id="reporte">
-          <option>ventas</option>
-          <option>inventario</option>
-          <option>finanzas</option>
-          <option>nomina</option>
-          <option>presupuesto</option>
-          <option>auditoria</option>
+      <label>Usuario <select id="usuario"></select></label>
+      <label>Reporte <select id="reporte"></select></label>
+      <label>TTL del caché
+        <select id="ttl">
+          <option value="30000">30 s (como la consola)</option>
+          <option value="10000">10 s</option>
+          <option value="5000">5 s (para ver expirar)</option>
         </select>
       </label>
       <button id="pedir">Pedir reporte</button>
-      <button id="limpiar" class="sec">Reiniciar</button>
+    </div>
+    <div class="fila">
+      <button class="sec" id="escenario">▶ Escenario de la consola</button>
+      <button class="sec" id="rafaga">Pedir todos (usuario actual)</button>
+      <button class="sec" id="invalidar">Invalidar este reporte</button>
+      <button class="sec" id="invalidarTodo">Vaciar caché</button>
+      <button class="sec" id="limpiar">Reiniciar todo</button>
     </div>
     <div class="resultado" id="resultado"></div>
   </div>
 
+  <div class="grid">
+    <div class="card">
+      <h2>Estadísticas (ProxyLogging)</h2>
+      <div class="stats">
+        <div class="stat"><small>Pedidos</small><strong id="sPedidos">0</strong></div>
+        <div class="stat"><small class="HIT">HIT</small><strong id="sHit">0</strong></div>
+        <div class="stat"><small class="MISS">MISS</small><strong id="sMiss">0</strong></div>
+        <div class="stat"><small class="ERROR">ERROR</small><strong id="sError">0</strong></div>
+        <div class="stat"><small>Aciertos de caché</small><strong id="sTasa">0%</strong></div>
+        <div class="stat"><small>Tiempo ahorrado</small><strong id="sAhorro">0 s</strong></div>
+      </div>
+      <p class="vacio" id="sReal" style="margin:10px 0 0">Servicio real: todavía no creado (carga perezosa).</p>
+    </div>
+
+    <div class="card">
+      <h2>Estado del caché (ProxyCache)</h2>
+      <div class="tabla" id="tablaCache"></div>
+    </div>
+  </div>
+
   <div class="card">
+    <h2>Matriz de permisos (ProxyProteccion)</h2>
+    <div class="tabla" id="matriz"></div>
+  </div>
+
+  <div class="card">
+    <h2>Registro</h2>
     <pre id="log"></pre>
   </div>
 </main>
 
 <script>
-  // ── Datos ───────────────────────────────────────────────────────────────
+  // ── Datos de la demo (iguales en sistema_proxy.py) ──────────────────────
   const USUARIOS = {
-    ana:  { nombre: "Ana",  rol: "empleado" },
-    root: { nombre: "Root", rol: "admin" }
+    ana:    { nombre: "Ana",    rol: "empleado" },
+    carlos: { nombre: "Carlos", rol: "empleado" },
+    lucia:  { nombre: "Lucía",  rol: "gerente" },
+    root:   { nombre: "Root",   rol: "admin" }
   };
+  const REPORTES_PUBLICOS = ["ventas", "inventario", "clientes", "marketing", "proveedores"];
   const RESTR = new Set(["finanzas", "nomina", "presupuesto", "auditoria"]);
-  const TTL_MS = 30000;
+  const PERMISOS_EXTRA = { gerente: new Set(["presupuesto", "auditoria"]) };
+  const DEMORA_MS = 1000;
+  let TTL_MS = 30000;
 
   const esperar = ms => new Promise(r => setTimeout(r, ms));
   const $ = id => document.getElementById(id);
@@ -92,16 +139,21 @@
     $("log").appendChild(linea);
     $("log").scrollTop = $("log").scrollHeight;
   };
+  const resaltar = paso => document.querySelectorAll("#cadena span")
+    .forEach(s => s.classList.toggle("activo", s.dataset.paso === paso));
 
   // ── Servicio real (lento): conectar 1 s, cada reporte 1 s ───────────────
   async function crearServicioReal() {
+    resaltar("real");
     log("   [REAL] Conectando con la base de datos de reportes... (1 s)");
-    await esperar(1000);
+    await esperar(DEMORA_MS);
     return {
       async obtenerReporte(usuario, rep) {
+        resaltar("real");
         log(`   [REAL] Generando el reporte '${rep}'... (1 s)`);
-        await esperar(1000);
-        return `Reporte '${rep}' generado a las ${new Date().toLocaleTimeString("es")}`;
+        await esperar(DEMORA_MS);
+        const registros = [...rep].reduce((s, c) => s + c.charCodeAt(0), 0) % 900 + 100;
+        return `Reporte '${rep}': ${registros} registros, generado a las ${new Date().toLocaleTimeString("es")}`;
       }
     };
   }
@@ -112,6 +164,7 @@
   let ultimoEstado = null;
 
   async function proxyCache(usuario, rep) {
+    resaltar("cache");
     const e = cache[rep];
     if (e && Date.now() - e.t < TTL_MS) { ultimoEstado = "HIT"; return e.datos; }
     ultimoEstado = "MISS";
@@ -125,8 +178,14 @@
   }
 
   // ── Proxy 2: control de acceso (protection proxy) ───────────────────────
+  function puedeVer(usuario, rep) {
+    if (!RESTR.has(rep) || usuario.rol === "admin") return true;
+    return PERMISOS_EXTRA[usuario.rol]?.has(rep) ?? false;
+  }
+
   async function proxyProteccion(usuario, rep) {
-    if (RESTR.has(rep) && usuario.rol !== "admin") {
+    resaltar("proteccion");
+    if (!puedeVer(usuario, rep)) {
       const err = new Error(`${usuario.nombre} (rol ${usuario.rol}) no puede ver '${rep}'`);
       err.name = "PermissionError";
       throw err;
@@ -134,40 +193,169 @@
     return proxyCache(usuario, rep);
   }
 
-  // ── Proxy 1: logging ────────────────────────────────────────────────────
+  // ── Proxy 1: logging + estadísticas ─────────────────────────────────────
+  const stats = { pedidos: 0, HIT: 0, MISS: 0, ERROR: 0 };
+
+  function registrar(usuario, rep, estado, inicio) {
+    stats.pedidos++; stats[estado]++;
+    const seg = ((performance.now() - inicio) / 1000).toFixed(2);
+    const texto = estado === "ERROR" ? "ERROR de permiso" : estado;
+    log(`[LOG] ${usuario.nombre} → '${rep}': ${texto} (${seg} s)`, estado);
+    pintarStats();
+  }
+
   async function proxyLogging(usuario, rep) {
+    resaltar("logging");
     const inicio = performance.now();
-    const seg = () => ((performance.now() - inicio) / 1000).toFixed(2);
     try {
       const datos = await proxyProteccion(usuario, rep);
-      log(`[LOG] ${usuario.nombre} → '${rep}': ${ultimoEstado} (${seg()} s)`, ultimoEstado);
+      registrar(usuario, rep, ultimoEstado, inicio);
       return datos;
     } catch (err) {
-      if (err.name === "PermissionError") log(`[LOG] ${usuario.nombre} → '${rep}': ERROR de permiso (${seg()} s)`, "ERROR");
+      if (err.name === "PermissionError") registrar(usuario, rep, "ERROR", inicio);
       throw err;
+    } finally {
+      resaltar(null);
     }
   }
 
+  // ── Paneles ─────────────────────────────────────────────────────────────
+  function pintarStats() {
+    const resueltos = stats.HIT + stats.MISS;
+    $("sPedidos").textContent = stats.pedidos;
+    $("sHit").textContent = stats.HIT;
+    $("sMiss").textContent = stats.MISS;
+    $("sError").textContent = stats.ERROR;
+    $("sTasa").textContent = (resueltos ? Math.round(100 * stats.HIT / resueltos) : 0) + "%";
+    $("sAhorro").textContent = "~" + stats.HIT * DEMORA_MS / 1000 + " s";
+    $("sReal").textContent = real ? "Servicio real: creado (1 sola vez)."
+                                  : "Servicio real: todavía no creado (carga perezosa).";
+  }
+
+  function pintarCache() {
+    const filas = Object.entries(cache).map(([rep, e]) => {
+      const edad = (Date.now() - e.t) / 1000;
+      const resta = Math.max(0, TTL_MS / 1000 - edad);
+      const pct = Math.min(100, 100 * resta / (TTL_MS / 1000));
+      const estado = resta > 0 ? `<span class="HIT">vigente</span>` : `<span class="MISS">expirado</span>`;
+      return `<tr><td>${rep}</td><td>${edad.toFixed(1)} s</td><td>${resta.toFixed(1)} s</td>
+              <td><div class="barra"><i style="width:${pct}%"></i></div></td><td>${estado}</td></tr>`;
+    });
+    $("tablaCache").innerHTML = filas.length
+      ? `<table><tr><th>Reporte</th><th>Edad</th><th>Expira en</th><th></th><th>Estado</th></tr>${filas.join("")}</table>`
+      : `<p class="vacio">Vacío. Pide un reporte para llenarlo.</p>`;
+  }
+
+  function pintarMatriz() {
+    const reportes = [...REPORTES_PUBLICOS, ...[...RESTR].sort()];
+    const cab = reportes.map(r => `<th>${r}${RESTR.has(r) ? " 🔒" : ""}</th>`).join("");
+    const filas = Object.values(USUARIOS).map(u =>
+      `<tr><td>${u.nombre} <span class="vacio">(${u.rol})</span></td>` +
+      reportes.map(r => puedeVer(u, r) ? `<td class="si">sí</td>` : `<td class="no">—</td>`).join("") + "</tr>");
+    $("matriz").innerHTML = `<table><tr><th>Usuario</th>${cab}</tr>${filas.join("")}</table>`;
+  }
+
   // ── Interfaz ────────────────────────────────────────────────────────────
-  $("pedir").addEventListener("click", async () => {
-    const usuario = USUARIOS[$("usuario").value];
-    const rep = $("reporte").value;
-    $("pedir").disabled = true;
-    $("resultado").textContent = "Consultando…";
+  for (const [id, u] of Object.entries(USUARIOS))
+    $("usuario").add(new Option(`${u.nombre} (${u.rol})`, id));
+  const grupo = (titulo, lista) => {
+    const g = document.createElement("optgroup"); g.label = titulo;
+    lista.forEach(r => g.appendChild(new Option(r, r)));
+    $("reporte").appendChild(g);
+  };
+  grupo("Públicos", REPORTES_PUBLICOS);
+  grupo("Restringidos", [...RESTR]);
+
+  const botones = ["pedir", "escenario", "rafaga", "invalidar", "invalidarTodo", "limpiar"];
+  const ocupado = si => botones.forEach(b => $(b).disabled = si);
+
+  async function pedir(usuario, rep) {
     try {
-      $("resultado").textContent = "→ " + await proxyLogging(usuario, rep);
+      const datos = await proxyLogging(usuario, rep);
+      log("   → " + datos);
+      $("resultado").textContent = "→ " + datos;
     } catch (err) {
+      log("   → Bloqueado: " + err.message, "ERROR");
       $("resultado").textContent = "→ Bloqueado: " + err.message;
-    } finally {
-      $("pedir").disabled = false;
     }
+    pintarCache();
+  }
+
+  async function conBloqueo(fn) {
+    ocupado(true);
+    try { await fn(); } finally { ocupado(false); }
+  }
+
+  $("pedir").addEventListener("click", () => conBloqueo(async () => {
+    $("resultado").textContent = "Consultando…";
+    await pedir(USUARIOS[$("usuario").value], $("reporte").value);
+  }));
+
+  // Mismos 9 pasos que el bloque __main__ de sistema_proxy.py
+  $("escenario").addEventListener("click", () => conBloqueo(async () => {
+    reiniciar(false);
+    const { ana, carlos, lucia, root } = USUARIOS;
+    const pasos = [
+      ["1) Ana pide 'ventas' (primera vez)", [[ana, "ventas"]]],
+      ["2) Ana pide 'ventas' otra vez", [[ana, "ventas"]]],
+      ["3) Ana pide 'finanzas'", [[ana, "finanzas"]]],
+      ["4) Ana pide 'presupuesto'", [[ana, "presupuesto"]]],
+      ["5) Root pide 'finanzas'", [[root, "finanzas"]]],
+      ["6) Carlos pide 'ventas' (el caché es compartido: HIT aunque sea otro usuario)", [[carlos, "ventas"]]],
+      ["7) Lucía (gerente) pide 'presupuesto' y luego 'nomina'", [[lucia, "presupuesto"], [lucia, "nomina"]]],
+      ["8) Root pide 'finanzas' otra vez (HIT)", [[root, "finanzas"]]],
+      ["9) Se invalida 'ventas' y Ana lo vuelve a pedir (MISS sin recrear el servicio)", [["invalidar", "ventas"], [ana, "ventas"]]]
+    ];
+    for (const [titulo, acciones] of pasos) {
+      log("\n" + titulo, "paso");
+      for (const [u, rep] of acciones) {
+        if (u === "invalidar") { delete cache[rep]; pintarCache(); continue; }
+        await pedir(u, rep);
+        await esperar(300);
+      }
+    }
+    const resueltos = stats.HIT + stats.MISS;
+    log(`\nResumen: Pedidos: ${stats.pedidos} | HIT: ${stats.HIT} | MISS: ${stats.MISS} | ERROR: ${stats.ERROR} | ` +
+        `Aciertos de caché: ${resueltos ? Math.round(100 * stats.HIT / resueltos) : 0}% | ` +
+        `Tiempo ahorrado: ~${stats.HIT * DEMORA_MS / 1000} s`, "paso");
+  }));
+
+  $("rafaga").addEventListener("click", () => conBloqueo(async () => {
+    const u = USUARIOS[$("usuario").value];
+    log(`\n${u.nombre} pide todos los reportes`, "paso");
+    for (const rep of [...REPORTES_PUBLICOS, ...RESTR]) await pedir(u, rep);
+  }));
+
+  $("invalidar").addEventListener("click", () => {
+    const rep = $("reporte").value;
+    delete cache[rep];
+    log(`   [CACHE] '${rep}' invalidado (el servicio real sigue creado)`);
+    pintarCache();
   });
 
-  $("limpiar").addEventListener("click", () => {
-    real = null; cache = {}; ultimoEstado = null;
-    $("log").textContent = ""; $("resultado").textContent = "";
-    log("(sistema reiniciado: sin servicio real ni caché)");
+  $("invalidarTodo").addEventListener("click", () => {
+    cache = {};
+    log("   [CACHE] Caché vaciado (el servicio real sigue creado)");
+    pintarCache();
   });
+
+  function reiniciar(avisar = true) {
+    real = null; cache = {}; ultimoEstado = null;
+    Object.keys(stats).forEach(k => stats[k] = 0);
+    $("log").textContent = ""; $("resultado").textContent = "";
+    if (avisar) log("(sistema reiniciado: sin servicio real, sin caché y estadísticas en cero)");
+    pintarStats(); pintarCache();
+  }
+  $("limpiar").addEventListener("click", () => reiniciar());
+
+  $("ttl").addEventListener("change", () => {
+    TTL_MS = Number($("ttl").value);
+    log(`   [CACHE] TTL cambiado a ${TTL_MS / 1000} s`);
+    pintarCache();
+  });
+
+  pintarStats(); pintarCache(); pintarMatriz();
+  setInterval(pintarCache, 500);
 </script>
 </body>
 </html>

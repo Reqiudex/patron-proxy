@@ -16,7 +16,14 @@ Hay dos versiones que deben comportarse **exactamente igual**:
 - **3. Caché + carga perezosa (virtual proxy):** crea el servicio real en el primer MISS (1 s) y guarda cada reporte 30 s (TTL).
 - **Servicio real:** cada reporte tarda 1 s.
 
-Usuarios de la demo: Ana (`empleado`) y Root (`admin`).
+Usuarios de la demo: Ana y Carlos (`empleado`), Lucía (`gerente`: además ve `presupuesto` y `auditoria`) y Root (`admin`: ve todo).
+Reportes: públicos `ventas, inventario, clientes, marketing, proveedores`; restringidos `finanzas, nomina, presupuesto, auditoria`.
+
+## Cómo probar
+- Consola: `python sistema_proxy.py` (escenario de 9 pasos con resumen) y `python sistema_proxy.py --pruebas` (9 pruebas unittest, sin esperas).
+- Web: botón **Escenario de la consola** (mismos 9 pasos y mismo resumen), **Pedir todos**, invalidar o vaciar el caché,
+  TTL de 5 s para ver expirar, tabla del caché con cuenta regresiva, matriz de permisos y estadísticas.
+- Datos que deben coincidir en los dos archivos: `USUARIOS`, `REPORTES_PUBLICOS`, `RESTR`/`REPORTES_RESTRINGIDOS`, `PERMISOS_EXTRA`.
 
 ## Reglas
 - Python: solo librería estándar. Web: JS vanilla, sin dependencias. No agregar archivos.
